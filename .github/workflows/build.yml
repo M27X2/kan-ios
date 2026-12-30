@@ -1,0 +1,42 @@
+name: Build Kan IPA
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unzip source
+        run: unzip -o kan-ios-source.zip
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Restore icon
+        working-directory: kan-ios
+        run: base64 -D -i icon.png.b64 -o Kan/Assets.xcassets/AppIcon.appiconset/icon.png
+      - name: Generate project
+        working-directory: kan-ios
+        run: xcodegen generate
+      - name: Build unsigned
+        working-directory: kan-ios
+        run: |
+          xcodebuild -project Kan.xcodeproj -scheme Kan -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build 2>&1 | tee build.log
+          exit ${PIPESTATUS[0]}
+      - name: Package IPA
+        working-directory: kan-ios
+        run: |
+          APP=$(find build -name 'Kan.app' -path '*Release-iphoneos*' | head -1)
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry Kan-unsigned.ipa Payload
+          ls -lh Kan-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Kan-unsigned-ipa
+          path: kan-ios/Kan-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: build-log
+          path: kan-ios/build.log
